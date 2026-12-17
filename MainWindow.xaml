@@ -1,0 +1,38 @@
+<Window x:Class="AntigravityManager.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Antigravity Manager" Width="1000" Height="555" MinWidth="560" MinHeight="470"
+        Background="#F5F6FA" Foreground="#1D2739" FontFamily="Segoe UI, Microsoft YaHei UI"
+        WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
+        Icon="/AntigravityManager;component/Assets/AppIcon.ico">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="13,7"/>
+            <Setter Property="MinHeight" Value="33"/>
+            <Setter Property="Margin" Value="0,0,8,6"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="Foreground" Value="#22344C"/>
+            <Setter Property="BorderBrush" Value="#D5DDE8"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+    </Window.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24">
+            <DockPanel Margin="0,0,0,16">
+                <Button DockPanel.Dock="Right" Content="创建桌面快捷方式" Click="Shortcut_Click" Margin="8,0,0,2"/>
+                <StackPanel>
+                    <TextBlock Text="Antigravity Manager" FontSize="24" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="SubtitleText" Foreground="#52617A" Margin="0,4,0,0"/>
+                </StackPanel>
+            </DockPanel>
+            <WrapPanel Margin="0,0,0,8">
+                <Button Content="刷新状态" Click="Refresh_Click"/>
+                <Button x:Name="DetectAllButton" Content="检测全部出口" Click="DetectAll_Click"/>
+                <Button x:Name="CredentialButton" Content="设置额外实例凭据" Click="Credential_Click"/>
+            </WrapPanel>
+            <WrapPanel x:Name="CardsPanel"/>
+            <TextBlock x:Name="CredentialText" Foreground="#52617A" Margin="1,6,0,4" TextWrapping="Wrap"/>
+            <TextBlock x:Name="FooterText" Foreground="#304564" Margin="1,0,0,4" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+    </ScrollViewer>
+</Window>
