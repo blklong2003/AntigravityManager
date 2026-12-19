@@ -28,7 +28,7 @@ internal static class AppIcon
         DrawRoute(graphics, new PointF(25, 22), new PointF(46, 43), Color.FromArgb(255, 255, 193, 91), true);
         DrawNode(graphics, new PointF(18, 20), Color.FromArgb(255, 84, 198, 255), "1", 14, 12);
         DrawNode(graphics, new PointF(46, 45), Color.FromArgb(255, 255, 193, 91), "2", 14, 12);
-        return Icon.FromHandle(source.GetHicon());
+        return CloneFromHandle(source.GetHicon());
     }
 
     internal static System.Windows.Media.ImageSource? Presentation
@@ -81,7 +81,20 @@ internal static class AppIcon
         DrawNode(graphics, new PointF(57, 67), Color.FromArgb(255, 84, 198, 255), "1", 58, 27);
         DrawNode(graphics, new PointF(199, 190), Color.FromArgb(255, 255, 193, 91), "2", 58, 27);
         DrawGlobe(graphics, new PointF(151, 92));
-        return Icon.FromHandle(bitmap.GetHicon());
+        return CloneFromHandle(bitmap.GetHicon());
+    }
+
+    private static Icon CloneFromHandle(IntPtr handle)
+    {
+        try
+        {
+            using Icon borrowed = Icon.FromHandle(handle);
+            return (Icon)borrowed.Clone();
+        }
+        finally
+        {
+            NativeMethods.DestroyIcon(handle);
+        }
     }
 
     private static void DrawRoute(Graphics graphics, PointF from, PointF to, Color color, bool dashed)

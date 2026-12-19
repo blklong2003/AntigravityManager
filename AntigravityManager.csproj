@@ -11,5 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets/AppIcon.ico" />
+    <InternalsVisibleTo Include="AntigravityManager.Checks" />
+    <Compile Remove="tests/**/*.cs" />
   </ItemGroup>
 </Project>

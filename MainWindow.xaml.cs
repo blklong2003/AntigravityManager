@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     private readonly List<InstanceCard> cards = [];
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly Forms.NotifyIcon tray;
+    private readonly System.Drawing.Icon trayIcon;
     private readonly SemaphoreSlim refreshGate = new(1, 1);
     private bool exiting;
 
@@ -24,9 +25,10 @@ public partial class MainWindow : Window
         Forms.ContextMenuStrip menu = new();
         menu.Items.Add("打开管理器", null, (_, _) => Dispatcher.Invoke(ShowManager));
         menu.Items.Add("退出管理器", null, (_, _) => Dispatcher.Invoke(ExitManager));
+        trayIcon = AppIcon.CreateTrayIcon();
         tray = new Forms.NotifyIcon
         {
-            Icon = AppIcon.CreateTrayIcon(),
+            Icon = trayIcon,
             Text = "Antigravity Manager",
             ContextMenuStrip = menu,
             Visible = true
@@ -40,7 +42,7 @@ public partial class MainWindow : Window
             if (IsVisible) timer.Start();
             else timer.Stop();
         };
-        timer.Tick += async (_, _) => await RefreshAsync(wait: false);
+        timer.Tick += async (_, _) => await RefreshAsync(probeInstallation: false, wait: false);
     }
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -73,7 +75,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task RefreshAsync(bool wait = true)
+    private async Task RefreshAsync(bool probeInstallation = true, bool wait = true, bool probeBusy = false)
     {
         if (exiting) return;
         if (wait) await refreshGate.WaitAsync();
@@ -81,9 +83,9 @@ public partial class MainWindow : Window
         try
         {
             if (exiting) return;
-            var targets = cards.Select(card => (card.Instance, Installed: card.State?.Installed)).ToArray();
+            var instances = cards.Select(card => card.Instance).ToArray();
             var snapshot = await Task.Run(() => (
-                States: targets.Select(target => catalog.Observe(target.Instance, target.Installed)).ToArray(),
+                States: instances.Select(catalog.Observe).ToArray(),
                 Selections: FlClash.SavedSelections(),
                 HasCredential: CredentialStore.Exists(InstanceCatalog.ExtraUser)));
             string? statusError = null;
@@ -91,7 +93,8 @@ public partial class MainWindow : Window
             {
                 InstanceCard card = cards[index];
                 InstanceState state = snapshot.States[index];
-                if (wait && !card.Busy && state.Installed is null && snapshot.HasCredential)
+                if (probeInstallation && (probeBusy || !card.Busy) && !state.Running &&
+                    card.Instance.RunAsUser is not null && snapshot.HasCredential)
                 {
                     try
                     {
@@ -121,7 +124,14 @@ public partial class MainWindow : Window
 
     private static Task StartAsync(InstanceCard card) => Task.Run(() => InstanceLauncher.Launch(card.Instance));
 
-    private async Task OperateAsync(InstanceCard card, string status, Func<Task> action, string message)
+    private async Task OperateAsync(InstanceCard card, string status, Func<Task> action, string message) =>
+        await OperateAsync(card, status, async () =>
+        {
+            await action();
+            return message;
+        });
+
+    private async Task OperateAsync(InstanceCard card, string status, Func<Task<string>> action)
     {
         if (card.Busy) return;
         card.SetOperation(status);
@@ -129,8 +139,7 @@ public partial class MainWindow : Window
         FooterText.Text = $"{card.Instance.Name} · {status}";
         try
         {
-            await action();
-            FooterText.Text = $"{card.Instance.Name} · {message}";
+            FooterText.Text = $"{card.Instance.Name} · {await action()}";
         }
         catch (Exception error)
         {
@@ -138,7 +147,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            await RefreshAsync();
+            await RefreshAsync(probeBusy: true);
             card.SetOperation(null);
             UpdateToolbar();
         }
@@ -148,31 +157,42 @@ public partial class MainWindow : Window
     {
         if (card.Busy || card.Detecting || card.Instance.RunAsUser is not string user) return;
         if (MessageBox.Show(this,
-                "关闭 Antigravity_extra 并运行官方卸载程序。卸载成功后将备份并关闭额外代理规则，清除管理器保存的额外实例凭据。\n\n"
-                + "管理器保留额外 Windows 账号及用户资料。重新应用 FlClash 当前配置后，额外策略组和入口才会消失。\n\n继续卸载？",
-                "卸载 Antigravity_extra", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                "如果 Antigravity_extra 仍已安装，将关闭它并运行官方卸载程序。随后清除管理器保存的额外实例凭据，并在当前覆写脚本包含额外代理规则时备份脚本并禁用规则。\n\n"
+                + "管理器保留额外 Windows 账号及用户资料。若修改了覆写脚本，请在 FlClash 重新应用配置。\n\n继续卸载或清理？",
+                "卸载或清理 Antigravity_extra", MessageBoxButton.YesNo, MessageBoxImage.Warning,
                 MessageBoxResult.No) != MessageBoxResult.Yes) return;
 
-        await OperateAsync(card, "正在卸载", async () =>
+        bool waitingForReapply = card.Exit.Contains("等待重新应用", StringComparison.Ordinal);
+        await OperateAsync(card, "正在卸载或清理", async () =>
         {
-            string script = await Task.Run(() => FlClash.FindOverrideScript(card.Instance.InstallPath));
+            string? script = await Task.Run(() => FlClash.FindOverrideScript(card.Instance.InstallPath));
             await InstanceLauncher.UninstallExtraAsync(card.Instance);
-            await Task.Run(() =>
-            {
-                FlClash.DisableExtra(script, card.Instance.InstallPath);
-                CredentialStore.Delete(user);
-            });
             await refreshGate.WaitAsync();
             try
             {
-                card.Update(new InstanceState(false, 0, "—", false), false, null);
+                card.Update(new InstanceState(false, 0, "—", false), true, null);
             }
             finally
             {
                 refreshGate.Release();
             }
-            card.Exit = "等待重新应用 FlClash 配置";
-        }, "卸载完成。请在 FlClash 重新应用当前配置。");
+            try
+            {
+                bool changed = await Task.Run(() => FlClash.DisableExtra(script, card.Instance.InstallPath));
+                if (changed)
+                {
+                    waitingForReapply = true;
+                    card.Exit = "等待重新应用 FlClash 配置";
+                }
+                await Task.Run(() => CredentialStore.Delete(user));
+                card.Exit = waitingForReapply ? "等待重新应用 FlClash 配置" : "未检测";
+                return waitingForReapply ? "已完成。请在 FlClash 重新应用当前配置。" : "已完成卸载和凭据清理。";
+            }
+            catch (Exception error)
+            {
+                throw new InvalidOperationException("应用已卸载，清理尚未完成。可重试「清理」。" + ErrorText(error), error);
+            }
+        });
     }
 
     private async Task DetectAsync(InstanceCard card)
@@ -282,6 +302,7 @@ public partial class MainWindow : Window
         tray.Visible = false;
         tray.ContextMenuStrip?.Dispose();
         tray.Dispose();
+        trayIcon.Dispose();
         base.OnClosed(e);
     }
 

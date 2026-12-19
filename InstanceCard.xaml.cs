@@ -22,7 +22,8 @@ public partial class InstanceCard : UserControl
     internal bool Detecting { get; private set; }
     private string? operation;
     private bool hasCredential;
-    internal string Exit { set => ExitText.Text = "入口公网出口  " + value; }
+    private string exit = "未检测";
+    internal string Exit { get => exit; set => ExitText.Text = "入口公网出口  " + (exit = value); }
 
     internal event EventHandler? LaunchRequested;
     internal event EventHandler? StopRequested;
@@ -64,7 +65,8 @@ public partial class InstanceCard : UserControl
         StopButton.IsEnabled = ready && !Busy && running;
         RestartButton.IsEnabled = StopButton.IsEnabled;
         DetectButton.IsEnabled = !Busy && !Detecting;
-        UninstallButton.IsEnabled = ready && !Busy && !Detecting && State?.Installed != false;
+        UninstallButton.Content = State?.Installed == false ? "清理" : "卸载";
+        UninstallButton.IsEnabled = ready && !Busy && !Detecting;
     }
 
     private void Launch_Click(object sender, RoutedEventArgs e) => LaunchRequested?.Invoke(this, EventArgs.Empty);

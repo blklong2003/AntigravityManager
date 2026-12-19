@@ -9,8 +9,13 @@ namespace AntigravityManager;
 
 internal static partial class FlClash
 {
-    private static readonly string DirectoryPath = Path.Combine(
+    private static string DirectoryPath { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "com.follow", "clash");
+
+    internal static void UseDataDirectory(string directory)
+    {
+        DirectoryPath = directory;
+    }
 
     public static async Task<string> CheckExitAsync(int port)
     {
@@ -46,31 +51,47 @@ internal static partial class FlClash
         try
         {
             string? data = ReadProfileField("selected_map");
-            return data is null ? [] : JsonSerializer.Deserialize<Dictionary<string, string>>(data) ?? [];
+            return data is null ? [] : JsonSerializer.Deserialize<Dictionary<string, string>>(data,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
-            or InvalidOperationException or KeyNotFoundException)
+            or InvalidOperationException or KeyNotFoundException or System.Security.SecurityException)
         {
             return [];
         }
     }
 
-    public static string FindOverrideScript(string extraInstall)
+    public static string? FindOverrideScript(string extraInstall)
     {
+        if (!Directory.Exists(DirectoryPath)) return null;
         string? id = ReadProfileField("script_id");
-        if (!long.TryParse(id, out long scriptId))
-            throw new InvalidOperationException("FlClash 当前配置未绑定可识别的覆写脚本。");
-        string path = Path.Combine(DirectoryPath, "scripts", $"{scriptId}.js");
-        string content = File.ReadAllText(path);
-        ValidateOverride(content, extraInstall);
-        return path;
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        if (!long.TryParse(id, out long scriptId) || scriptId <= 0)
+            throw new InvalidOperationException("FlClash 当前配置的覆写脚本编号无法识别。");
+        try
+        {
+            string path = Path.Combine(DirectoryPath, "scripts", $"{scriptId}.js");
+            string content = File.ReadAllText(path);
+            if (ExtraPathSetting().Match(content).Groups["path"].Length == 0) return null;
+            ValidateOverride(content, extraInstall);
+            return path;
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
     }
 
-    public static void DisableExtra(string path, string extraInstall)
+    public static bool DisableExtra(string? path, string extraInstall)
     {
+        if (path is null) return false;
         string content = File.ReadAllText(path);
         Match setting = ValidateOverride(content, extraInstall);
-        if (setting.Groups["path"].Length == 0) return;
+        if (setting.Groups["path"].Length == 0) return false;
 
         string temporary = path + $".{Guid.NewGuid():N}.tmp";
         string backup = path + $".antigravity-extra-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.bak";
@@ -79,6 +100,7 @@ internal static partial class FlClash
             Group value = setting.Groups["path"];
             File.WriteAllText(temporary, content.Remove(value.Index, value.Length));
             File.Replace(temporary, path, backup);
+            return true;
         }
         finally
         {
@@ -105,28 +127,37 @@ internal static partial class FlClash
 
     private static string? ReadProfileField(string field)
     {
+        if (field is not ("selected_map" or "script_id"))
+            throw new ArgumentException("不支持的配置字段。", nameof(field));
         using JsonDocument prefs = JsonDocument.Parse(File.ReadAllText(Path.Combine(DirectoryPath, "shared_preferences.json")));
         using JsonDocument config = JsonDocument.Parse(prefs.RootElement.GetProperty("flutter.config").GetString() ?? "{}");
         long profile = config.RootElement.GetProperty("currentProfileId").GetInt64();
         int status = sqlite3_open_v2(Path.Combine(DirectoryPath, "database.sqlite").Replace('\\', '/'), out IntPtr db, 1, IntPtr.Zero);
+        if (status != 0)
+        {
+            sqlite3_close(db);
+            throw new IOException("无法以只读模式打开 FlClash 数据库。");
+        }
         try
         {
-            if (status != 0) throw new IOException("无法以只读模式打开 FlClash 数据库。");
             sqlite3_busy_timeout(db, 300);
             string? value = null;
+            int result = 0;
             SqliteResult onRow = (_, count, values, _) =>
             {
-                if (count == 1) value = Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(values));
+                if (count == 1 && Marshal.ReadIntPtr(values) != IntPtr.Zero)
+                    value = Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(values));
                 return 0;
             };
-            if (sqlite3_exec(db, FormattableString.Invariant($"SELECT {field} FROM profiles WHERE id={profile}"),
-                    onRow, IntPtr.Zero, IntPtr.Zero) != 0)
+            result = sqlite3_exec(db, FormattableString.Invariant($"SELECT {field} FROM profiles WHERE id={profile}"),
+                onRow, IntPtr.Zero, IntPtr.Zero);
+            if (result != 0)
                 throw new IOException("无法读取 FlClash 当前配置。");
             return value;
         }
         finally
         {
-            if (db != IntPtr.Zero) sqlite3_close(db);
+            sqlite3_close(db);
         }
     }
 

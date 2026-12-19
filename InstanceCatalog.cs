@@ -46,14 +46,14 @@ internal sealed class InstanceCatalog
         return Path.Combine(profile, "AppData", "Local");
     }
 
-    public InstanceState Observe(AntigravityInstance instance, bool? knownInstallation)
+    public InstanceState Observe(AntigravityInstance instance)
     {
         List<Process> processes = FindProcesses(instance);
         try
         {
             bool running = processes.Count > 0;
-            bool? installed = running || File.Exists(Path.Combine(instance.InstallPath, "Antigravity.exe"))
-                ? true : instance.RunAsUser is null ? false : knownInstallation;
+            bool? installed = running || IsInstalledIn(instance.InstallPath)
+                ? true : instance.RunAsUser is null ? false : null;
             string version = "—";
             try
             {
@@ -70,6 +70,9 @@ internal sealed class InstanceCatalog
             processes.ForEach(process => process.Dispose());
         }
     }
+
+    internal static bool IsInstalledIn(string installPath) =>
+        File.Exists(Path.Combine(installPath, "Antigravity.exe"));
 
     public static List<Process> FindProcesses(AntigravityInstance instance)
     {

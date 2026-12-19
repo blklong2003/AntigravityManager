@@ -1,5 +1,7 @@
 # Antigravity Manager
 
+[![Windows CI](https://github.com/blklong2003/AntigravityManager/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/blklong2003/AntigravityManager/actions/workflows/ci.yml)
+
 ![应用图标](Assets/AppIcon-preview.png)
 
 用于在同一台 Windows 电脑上管理两个 Google Antigravity 实例。主实例用当前 Windows 用户运行，额外实例用独立的本地 Windows 账户运行。两个实例各自登录 Google 账号，并可以通过 FlClash 选择不同的代理出口。
@@ -45,8 +47,26 @@ dotnet build -c Release
 ## 日常使用和卸载
 
 - 每张卡片可独立启动、关闭、重启实例。关闭会请求应用正常退出。若应用等待保存或确认，在对应窗口处理后重试。
+- 状态定时刷新。在管理器之外安装或重装 Antigravity 后，点击「刷新状态」可重新检查额外实例的安装位置，无需重启管理器。
 - 关闭管理器窗口会收起到通知区域，双击托盘图标恢复，右键可退出。
-- 点击 `Antigravity_extra` 卡片的「卸载」后，管理器会检查 FlClash 覆写脚本、关闭额外实例、运行官方卸载程序。完成卸载向导后，会备份覆写脚本、禁用额外入口并清除保存的额外实例凭据。重新应用 FlClash 当前配置后生效。额外 Windows 账户及其资料保留。
+- 点击 `Antigravity_extra` 卡片的「卸载」后，管理器会检查 FlClash 覆写脚本、关闭额外实例并运行官方卸载程序。完成卸载向导后，会备份覆写脚本、禁用额外入口并清除保存的额外实例凭据。重新应用 FlClash 当前配置后生效。额外 Windows 账户及其资料保留。
+- 如果应用已在外部卸载，或上次清理在修改脚本或清除凭据时被中断，卡片会显示「清理」。再次点击可继续清除凭据并处理尚未禁用的入口，无需重新安装应用。若 FlClash 未绑定覆写脚本，管理器只清理应用和凭据，不修改 FlClash 文件。覆写脚本路径与安装目录不一致或格式无法识别时，管理器会保留文件和凭据并报告错误，不会猜测修改。
+
+## 检查
+
+检查程序使用独立的 Windows 临时目录和 FlClash 测试数据，不修改正在使用的 FlClash 配置或 Windows 凭据。
+
+```powershell
+dotnet run --project .\tests\AntigravityManager.Checks\AntigravityManager.Checks.csproj
+```
+
+检查覆盖节点选择的读取和异常数据、覆写脚本的备份校验与幂等清理、额外实例安装状态，以及卸载后的清理按钮状态。官方卸载向导、真实双账号启动与 TUN 网络并未由这些离线检查代替。
+
+## 持续集成
+
+推送到 `main` 或更新以 `main` 为目标的 Pull Request 时，[Windows CI](https://github.com/blklong2003/AntigravityManager/actions/workflows/ci.yml) 会在 Windows 上用 .NET 10 构建 Release、运行回归检查、校验 FlClash 示例语法并打包应用，也可以在 Actions 页面手动运行。
+
+主分支成功构建后，可在对应运行记录的 **Artifacts** 中下载 `AntigravityManager-Windows`。解压整个压缩包后运行 `AntigravityManager.exe`，电脑需安装 .NET 10 Desktop Runtime。Dependabot 每周检查工作流使用的 Actions，发现更新时通过 Pull Request 提交。
 
 ## 开源许可
 
